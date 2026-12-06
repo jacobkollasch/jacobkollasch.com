@@ -8,8 +8,9 @@ Run every command from the repo folder (`~/jacobkollasch.com`) unless noted.
 ## Every time
 
 ### 1. Write in Obsidian
-Write or edit the note in your vault, inside **Cisco - Theory - Config - Verify**
-or **Labbing**. No front matter needed; the script adds it.
+Write or edit the note in your vault, inside **Config & Verify**, **Theory** or
+**Labs** (any vendor or topic folders below those are fine). The top folder
+decides the site section. No front matter needed; the script adds it.
 
 ### 2. Get the latest repo
 ```bash
