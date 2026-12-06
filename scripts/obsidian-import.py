@@ -13,12 +13,15 @@ Notes that already have front matter are only renamed, so running the
 script twice never shifts headings twice.
 
 Usage (from the repo root):
-  # copy notes from your vault into a section, by note name
-  # (searched in the "Cisco - Theory - Config - Verify" and "Labbing" folders)
-  python3 scripts/obsidian-import.py config-verify "Basic Device Setup" ...
+  # import by note name; the section comes from the vault folder the note is in
+  # (Config & Verify, Theory or Labs) and the script asks which topic folder
+  python3 scripts/obsidian-import.py "Basic Device Setup" ...
 
-  # re-import notes you edited in Obsidian (keeps the site copy's front matter)
-  python3 scripts/obsidian-import.py --update config-verify "Basic Device Setup"
+  # or name the section / topic folder yourself
+  python3 scripts/obsidian-import.py config-verify/device-basics "Basic Device Setup"
+
+  # re-import notes you edited in Obsidian (finds the page, keeps its front matter)
+  python3 scripts/obsidian-import.py --update "Basic Device Setup"
 
   # list notes in those folders / search for the folders again
   python3 scripts/obsidian-import.py --list
@@ -43,8 +46,20 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 HEADING = re.compile(r"^(#{1,5})(\s)")
 WIKILINK = re.compile(r"(!?)\[\[([^\]]+)\]\]")
 
-# Vault folders the script searches for notes, found automatically under $HOME.
-VAULT_FOLDERS = ["Cisco - Theory - Config - Verify", "Labbing"]
+# Vault folders the script searches for notes, found automatically under /mnt or $HOME.
+# Each maps to the site section its notes go to (None: section must be given).
+# "Theory" and "Labs" are common names, so they're only used when they sit
+# next to "Config & Verify" (the first entry), in the same parent folder.
+VAULT_FOLDERS = {
+    "Config & Verify": "config-verify",
+    "Theory": "theory",
+    "Labs": "labs",
+    # older layout, still searched while it exists
+    "Cisco - Theory - Config - Verify": None,
+    "Labbing": "labs",
+}
+ANCHOR = "Config & Verify"
+SIBLINGS = ["Theory", "Labs"]
 CACHE = Path(__file__).resolve().parent / ".vault-folders"
 SKIP_DIRS = {"node_modules", "snap", "go", "jacobkollasch.com"}
 
@@ -59,23 +74,81 @@ def find_vault_folders(refresh: bool = False) -> list[Path]:
         roots = [Path(os.environ["OBSIDIAN_VAULT"]).expanduser()]
     else:
         roots = [r for r in (Path("/mnt"), Path.home()) if r.is_dir()]
+    searched = [n for n in VAULT_FOLDERS if n not in SIBLINGS]
     found = []
     for root in roots:
         print(f"Searching {root} for your vault folders (one-time)...", file=sys.stderr)
         for dirpath, dirnames, _ in os.walk(root):
             dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in SKIP_DIRS]
             for d in dirnames:
-                if d in VAULT_FOLDERS:
+                if d in searched:
                     found.append(Path(dirpath) / d)
-            dirnames[:] = [d for d in dirnames if d not in VAULT_FOLDERS]
+                    if d == ANCHOR:
+                        found += [Path(dirpath) / s for s in SIBLINGS if (Path(dirpath) / s).is_dir()]
+            dirnames[:] = [d for d in dirnames if d not in searched]
         if found:
             break
     if not found:
-        sys.exit("Couldn't find " + " or ".join(f"'{f}'" for f in VAULT_FOLDERS)
+        sys.exit("Couldn't find " + " or ".join(f"'{f}'" for f in searched)
                  + " under " + " or ".join(map(str, roots))
                  + ". Set OBSIDIAN_VAULT to your vault path and try again.")
     CACHE.write_text("\n".join(str(p) for p in found) + "\n")
     return found
+
+
+def cache_outdated() -> bool:
+    """True if the cached folders predate the Config & Verify / Theory / Labs layout."""
+    if not CACHE.exists():
+        return False
+    names = {Path(l).name for l in CACHE.read_text().splitlines() if l.strip()}
+    return ANCHOR not in names
+
+
+def vault_section(note: Path, folders: list[Path]) -> str | None:
+    """Site section for a vault note, from the top vault folder it sits in."""
+    for f in folders:
+        if note.resolve().is_relative_to(f.resolve()):
+            return VAULT_FOLDERS.get(f.name)
+    return None
+
+
+def find_page(section: str, slug: str) -> Path | None | bool:
+    """The existing page with this slug anywhere in the section.
+    None if there is none; False (after printing them) if there are several."""
+    hits = sorted((CONTENT / section).rglob(slug + ".md"))
+    if len(hits) > 1:
+        print(f"SKIP  more than one {slug}.md in content/{section}; delete the extra one"
+              " or give the folder, e.g. "
+              + str(max(hits, key=lambda h: len(h.parts)).parent.relative_to(CONTENT)) + ":",
+              file=sys.stderr)
+        for h in hits:
+            print(f"        {h.relative_to(REPO)}", file=sys.stderr)
+        return False
+    return hits[0] if hits else None
+
+
+def pick_topic(section: str, title: str) -> Path | None:
+    """Ask which topic folder of the section a new page goes in."""
+    root = CONTENT / section
+    topics = sorted((d for d in root.iterdir() if (d / "_index.md").exists()),
+                    key=lambda d: d.name)
+    if not topics:
+        return root
+    if not sys.stdin.isatty():
+        return None
+    print(f'Which {section} folder for "{title}"?')
+    for i, d in enumerate(topics, 1):
+        print(f"  {i}) {d.name}")
+    while True:
+        try:
+            answer = input("Number (Enter to skip this note): ").strip()
+        except EOFError:
+            return None
+        if not answer:
+            return None
+        if answer.isdigit() and 1 <= int(answer) <= len(topics):
+            return topics[int(answer) - 1]
+        print(f"  Type a number from 1 to {len(topics)}.")
 
 
 def find_note(name: str, folders: list[Path]) -> list[Path]:
@@ -218,15 +291,16 @@ def main() -> None:
                    help="replace pages already on the site with the vault version (keeps their front matter)")
     p.add_argument("--rescan", action="store_true", help="search for the vault folders again")
     p.add_argument("--list", action="store_true", help="list the notes in your vault folders")
-    p.add_argument("args", nargs="*", metavar="SECTION NOTE",
-                   help="section folder, then one or more note names (or files with --fix)")
+    p.add_argument("args", nargs="*", metavar="[SECTION] NOTE",
+                   help="optional section folder (e.g. theory or theory/layer-3), then one or"
+                        " more note names (or files with --fix)")
     if len(sys.argv) == 1:
         p.print_help()
         return
     a = p.parse_args()
 
     if a.list or a.rescan:
-        folders = find_vault_folders(refresh=a.rescan)
+        folders = find_vault_folders(refresh=a.rescan or cache_outdated())
         for f in folders:
             print(f"{f}")
             if a.list:
@@ -242,18 +316,19 @@ def main() -> None:
             process(f, f.resolve().parent, copy=False, dry=a.dry_run)
         return
 
-    section, *files = a.args
-    dest_dir = CONTENT / section
-    if not dest_dir.is_dir():
-        sys.exit(f"No section folder content/{section}. Pick one of: "
-                 + ", ".join(d.name for d in CONTENT.iterdir() if d.is_dir()))
+    # First argument is a section if it names a folder under content/.
+    first = a.args[0].strip("/")
+    if (CONTENT / first).is_dir() and not Path(a.args[0]).expanduser().is_file():
+        section, files = first, a.args[1:]
+    else:
+        section, files = None, a.args
     if not files:
         sys.exit("Give at least one note to import.")
     folders = None
     for name in files:
         path = Path(name).expanduser()
         if not path.is_file():
-            folders = folders or find_vault_folders()
+            folders = folders or find_vault_folders(refresh=cache_outdated())
             matches = find_note(name, folders)
             if not matches:
                 print(f"SKIP  no note matching '{name}' in your vault folders (try --list)", file=sys.stderr)
@@ -264,6 +339,47 @@ def main() -> None:
                     print(f"        {m}", file=sys.stderr)
                 continue
             path = matches[0]
+        folders = folders or find_vault_folders(refresh=cache_outdated())
+        vsec = vault_section(path, folders)
+        slug = slugify(path.stem)
+
+        if section:
+            top = section.split("/")[0]
+            if vsec and vsec != top:
+                print(f"SKIP  '{path.stem}' is in your vault's {vsec} folder, but you asked for"
+                      f" {section}. Leave the section out and the script picks it.", file=sys.stderr)
+                continue
+            dest_dir = CONTENT / section
+            if section == top:
+                # Only the section given: use the page's current folder if it exists.
+                existing = find_page(top, slug)
+                if existing is False:
+                    continue
+                if existing:
+                    dest_dir = existing.parent
+                elif not a.dry_run:
+                    dest_dir = pick_topic(top, path.stem)
+                    if dest_dir is None:
+                        print(f"SKIP  '{path.stem}': no folder picked.", file=sys.stderr)
+                        continue
+        else:
+            if not vsec:
+                print(f"SKIP  can't tell the section for '{path.stem}' from its vault folder."
+                      " Give one, e.g. theory/layer-3.", file=sys.stderr)
+                continue
+            existing = find_page(vsec, slug)
+            if existing is False:
+                continue
+            if existing:
+                dest_dir = existing.parent
+            elif a.dry_run:
+                dest_dir = CONTENT / vsec
+            else:
+                dest_dir = pick_topic(vsec, path.stem)
+                if dest_dir is None:
+                    print(f"SKIP  '{path.stem}': no folder picked. Give one, e.g. {vsec}/layer-3.",
+                          file=sys.stderr)
+                    continue
         process(path, dest_dir, copy=True, dry=a.dry_run, update=a.update)
 
 

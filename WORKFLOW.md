@@ -31,16 +31,16 @@ It reloads by itself when files change.
 In a second terminal tab:
 ```bash
 # new note
-python3 scripts/obsidian-import.py config-verify "Note Name"
+python3 scripts/obsidian-import.py "Note Name"
 
 # note that's already on the site and you edited it in Obsidian
-python3 scripts/obsidian-import.py --update config-verify "Note Name"
+python3 scripts/obsidian-import.py --update "Note Name"
 ```
-Sections: `config-verify`, `theory`, `labs`. Forgot the syntax? `python3 scripts/obsidian-import.py -h`
+The section comes from the vault folder the note is in (Config & Verify, Theory or Labs), and for a new note the script asks which topic folder. Forgot the syntax? `python3 scripts/obsidian-import.py -h`
 
 - **No `--rescan` needed for new notes.** The script searches your vault folders
   every run, so new notes are found automatically. Only run `--rescan` if you
-  move the vault or rename those two folders.
+  move the vault or rename the Config & Verify, Theory or Labs folders.
 - Fix any `[[wikilinks]]` or image embeds the script lists (see `scripts/README.md`).
 - The script asks for a one-line description (Enter to skip). It shows under the title in the home page's recent and pinned lists, and in search results and link previews.
 
@@ -127,8 +127,8 @@ For a redesign or anything you want to try online first:
 | Get latest | `git pull` |
 | Local site | `hugo server` → http://localhost:1313 |
 | Include drafts | `hugo server -D` |
-| Import new note | `python3 scripts/obsidian-import.py <section> "Note Name"` |
-| Update edited note | `python3 scripts/obsidian-import.py --update <section> "Note Name"` |
+| Import new note | `python3 scripts/obsidian-import.py "Note Name"` |
+| Update edited note | `python3 scripts/obsidian-import.py --update "Note Name"` |
 | List vault notes | `python3 scripts/obsidian-import.py --list` |
 | Script help | `python3 scripts/obsidian-import.py -h` |
 | Strip photo metadata | `exiftool -all= -overwrite_original photo.jpg` |

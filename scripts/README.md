@@ -32,32 +32,55 @@ so running the script twice on the same file is safe.
 ### Import from the vault by note name (copies; your vault is untouched)
 
 ```bash
-python3 scripts/obsidian-import.py <section> "<note name>" [more notes...]
+python3 scripts/obsidian-import.py "<note name>" [more notes...]
 ```
 
-`<section>` is a folder under `content/`: `config-verify`, `theory` or `labs`.
+The script works out the section from the vault folder the note is in:
 
-The script looks for the note inside your vault's **Cisco - Theory - Config - Verify**
-and **Labbing** folders (including subfolders). You don't need the full path or
-the `.md`, and case doesn't matter. A partial name works if only one note matches.
+| Vault folder      | Site section    |
+|-------------------|-----------------|
+| `Config & Verify` | `config-verify` |
+| `Theory`          | `theory`        |
+| `Labs`            | `labs`          |
+
+Anything below that (vendor folders like `Cisco`, topic folders like `L3`) is
+ignored, so you can rename or reorganize those freely. For a new page, the
+script lists the section's topic folders on the site and asks which one it goes
+in. For a page that's already on the site, it finds it wherever it is.
 
 ```bash
-python3 scripts/obsidian-import.py config-verify "Basic Device Setup"
-python3 scripts/obsidian-import.py labs "OSPF Lab"
-python3 scripts/obsidian-import.py theory "ospf" "eigrp"
+python3 scripts/obsidian-import.py "Basic Device Setup"
+python3 scripts/obsidian-import.py "ospf" "eigrp"
 ```
+
+You don't need the full path or the `.md`, and case doesn't matter. A partial
+name works if only one note matches.
+
+You can still name the section, or the section and topic folder, yourself.
+The script refuses if it doesn't match the note's vault folder, so a theory
+note can't land in Config & Verify by accident:
+
+```bash
+python3 scripts/obsidian-import.py theory/layer-3 "OSPF"
+```
+
+Notes in the old **Cisco - Theory - Config - Verify** folder (while it still
+exists) need the section given this way, since that folder mixes sections.
 
 A full path to a file still works too.
 
 #### Finding the vault folders
 
-- The first run searches `/mnt` (where the NFS share with your vault is mounted), then your home folder, for those two folders and remembers
-  where they are in `scripts/.vault-folders` (not committed to git).
+- The first run searches `/mnt` (where the NFS share with your vault is
+  mounted), then your home folder, for a `Config & Verify` folder, and uses the
+  `Theory` and `Labs` folders next to it. It also picks up the old folders if
+  they still exist. It remembers where they are in `scripts/.vault-folders`
+  (not committed to git).
 - `--list` shows the folders it found and every note in them.
 - `--rescan` searches again, for example after you move your vault.
 - If the search can't find them, point it at your vault:
   `OBSIDIAN_VAULT=~/path/to/vault python3 scripts/obsidian-import.py --rescan`
-- To search other folder names, edit `VAULT_FOLDERS` near the top of the script.
+- Folder names and their sections are in `VAULT_FOLDERS` near the top of the script.
 
 ### Update a page after editing the note in Obsidian
 
@@ -66,7 +89,7 @@ never overwrites anything by accident. Add `--update` to replace the page with
 the newer vault version:
 
 ```bash
-python3 scripts/obsidian-import.py --update config-verify "Basic Device Setup"
+python3 scripts/obsidian-import.py --update "Basic Device Setup"
 ```
 
 The page's existing front matter (title, date, any `description` you added) is
@@ -87,7 +110,7 @@ python3 scripts/obsidian-import.py --fix content/theory/*.md
 Add `--dry-run` to either form to see what would change without touching files.
 
 ```bash
-python3 scripts/obsidian-import.py --dry-run config-verify "Basic Device Setup"
+python3 scripts/obsidian-import.py --dry-run "Basic Device Setup"
 ```
 
 ### After running it
