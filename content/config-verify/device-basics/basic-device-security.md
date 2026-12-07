@@ -1,5 +1,6 @@
 ---
-title: "Basic Device Security"
+title: "Basic Device Security Config & Verify"
+linkTitle: "Basic Device Security"
 date: 2026-12-05
 pinned: true
 ---

@@ -1,5 +1,6 @@
 ---
-title: "Basic Device Setup"
+title: "Basic Device Setup Config & Verify"
+linkTitle: "Basic Device Setup"
 date: 2026-12-05
 description: "List of configurtations helpful for intial device setup."
 ---

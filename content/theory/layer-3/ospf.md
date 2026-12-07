@@ -1,5 +1,8 @@
 ---
-title: "Theory - OSPF"
+title: "OSPF Theory"
+linkTitle: "OSPF"
+aliases:
+  - /theory/layer-3/theory-ospf/
 date: 2026-12-06
 description: "Theory deep dive for the OSPF routing protocol."
 ---

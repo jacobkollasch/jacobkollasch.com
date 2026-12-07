@@ -15,11 +15,19 @@ Running it with no arguments shows the same help.
 
 ### What it does to each note
 
-1. **Front matter**: adds `title` (taken from the file name) and today's `date`
-   if the note doesn't already have front matter.
-2. **File name**: renames to a URL-friendly slug.
-   `Basic Device Setup.md` becomes `basic-device-setup.md` and the page URL is
-   `/config-verify/basic-device-setup/`.
+1. **Front matter**: adds two names, plus today's `date`, if the note doesn't
+   already have front matter:
+   - `title`: topic + page type, e.g. `OSPF Theory`, `OSPF Config & Verify`,
+     `OSPF Lab`. Used for the page heading, the browser tab and search results.
+   - `linkTitle`: just the topic, e.g. `OSPF`. Used on cards, folder lists, the
+     sidebar and the home page stream (which shows the section next to it).
+
+   The topic is the file name minus any type word at the start or end, so
+   `Theory - OSPF`, `OSPF - Theory` and `OSPF` all give `OSPF`. The type comes
+   from the site section the page goes into.
+2. **File name**: renames to a URL-friendly slug from the topic.
+   `Basic Device Setup.md` becomes `basic-device-setup.md` and `Theory - OSPF.md`
+   becomes `ospf.md`, so the URL is `/theory/layer-3/ospf/`.
 3. **Headings**: moves every heading down one level (`#` to `##`, `##` to `###`, ...)
    so the page title is the only top-level heading. Lines inside code blocks
    are left alone, so `#` comments in configs are safe.

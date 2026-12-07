@@ -2,9 +2,13 @@
 """Bring Obsidian notes into the Hugo site.
 
 For each note it:
-  1. adds Hugo front matter (title from the file name) if the note has none,
-     and asks for an optional one-line description (press Enter to skip)
-  2. renames the file to a URL-friendly slug ("Basic Device Setup.md" -> "basic-device-setup.md")
+  1. adds Hugo front matter if the note has none: a full title with the page
+     type ("OSPF Theory", used for the page heading and browser tab) and a
+     short linkTitle ("OSPF", used on cards, lists and the sidebar). The topic
+     comes from the file name, minus any type prefix like "Theory - ".
+     It also asks for an optional one-line description (press Enter to skip)
+  2. renames the file to a URL-friendly slug from the topic
+     ("Theory - OSPF.md" -> "ospf.md", "Basic Device Setup.md" -> "basic-device-setup.md")
   3. shifts every heading down one level (# -> ##, ## -> ###, ...) so the
      page title stays the only H1; code blocks are left alone
   4. warns about Obsidian-only syntax ([[wikilinks]], ![[embeds]]) that Hugo won't render
@@ -45,6 +49,36 @@ CONTENT = REPO / "content"
 FENCE = re.compile(r"^\s*(```|~~~)")
 HEADING = re.compile(r"^(#{1,5})(\s)")
 WIKILINK = re.compile(r"(!?)\[\[([^\]]+)\]\]")
+
+# Page type added to the full title, by site section ("OSPF" -> "OSPF Theory").
+TYPE_LABEL = {
+    "config-verify": "Config & Verify",
+    "theory": "Theory",
+    "labs": "Lab",
+}
+# Type words a note name may start or end with ("Theory - OSPF", "OSPF - Lab").
+TYPE_WORDS = r"(?:config\s*(?:&|and)\s*verify|config|theory|labs?)"
+TYPE_PREFIX = re.compile(rf"^\s*{TYPE_WORDS}\s*[-–—:]\s*", re.I)
+TYPE_SUFFIX = re.compile(rf"\s*[-–—:]\s*{TYPE_WORDS}\s*$", re.I)
+
+
+def topic_of(name: str) -> str:
+    """Topic from a note name: "Theory - OSPF" -> "OSPF", "OSPF - Lab" -> "OSPF"."""
+    topic = TYPE_SUFFIX.sub("", TYPE_PREFIX.sub("", name)).strip()
+    return topic or name.strip()
+
+
+def section_of(dest_dir: Path) -> str:
+    """Site section (config-verify, theory, labs) a content folder belongs to."""
+    try:
+        return dest_dir.resolve().relative_to(CONTENT.resolve()).parts[0]
+    except (ValueError, IndexError):
+        return ""
+
+
+def full_title(topic: str, section: str) -> str:
+    label = TYPE_LABEL.get(section)
+    return f"{topic} {label}" if label else topic
 
 # Vault folders the script searches for notes, found automatically under /mnt or $HOME.
 # Each maps to the site section its notes go to (None: section must be given).
@@ -187,8 +221,11 @@ def yaml_str(value: str) -> str:
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def front_matter(title: str, description: str = "") -> str:
-    fm = f"---\ntitle: {yaml_str(title)}\ndate: {date.today().isoformat()}\n"
+def front_matter(title: str, link_title: str, description: str = "") -> str:
+    fm = f"---\ntitle: {yaml_str(title)}\n"
+    if link_title != title:
+        fm += f"linkTitle: {yaml_str(link_title)}\n"
+    fm += f"date: {date.today().isoformat()}\n"
     if description:
         fm += f"description: {yaml_str(description)}\n"
     return fm + "---\n\n"
@@ -232,8 +269,9 @@ def split_front_matter(text: str) -> tuple[str, str]:
 def process(src: Path, dest_dir: Path, copy: bool, dry: bool, update: bool = False) -> None:
     if src.name == "_index.md":
         return
-    title = src.stem
-    dest = dest_dir / (slugify(title) + ".md")
+    topic = topic_of(src.stem)
+    title = full_title(topic, section_of(dest_dir))
+    dest = dest_dir / (slugify(topic) + ".md")
     text = src.read_text(encoding="utf-8")
 
     if has_front_matter(text):
@@ -242,7 +280,7 @@ def process(src: Path, dest_dir: Path, copy: bool, dry: bool, update: bool = Fal
     else:
         updating = update and dest.exists() and dest.resolve() != src.resolve()
         desc = "" if (dry or updating) else ask_description(title)
-        new = front_matter(title, desc) + shift_headings(text).lstrip("\n")
+        new = front_matter(title, topic, desc) + shift_headings(text).lstrip("\n")
         action = "front matter + headings"
 
     if dest.exists() and dest.resolve() != src.resolve():
@@ -341,7 +379,7 @@ def main() -> None:
             path = matches[0]
         folders = folders or find_vault_folders(refresh=cache_outdated())
         vsec = vault_section(path, folders)
-        slug = slugify(path.stem)
+        slug = slugify(topic_of(path.stem))
 
         if section:
             top = section.split("/")[0]
