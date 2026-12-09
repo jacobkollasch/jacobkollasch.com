@@ -31,8 +31,32 @@ Running it with no arguments shows the same help.
 3. **Headings**: moves every heading down one level (`#` to `##`, `##` to `###`, ...)
    so the page title is the only top-level heading. Lines inside code blocks
    are left alone, so `#` comments in configs are safe.
-4. **Warnings**: lists any `[[wikilinks]]` and `![[embeds]]`. Hugo can't render
-   these, so fix them by hand (see below).
+4. **Images**: finds every image the note shows (`![[Pasted image ....png]]`,
+   `![[diagram.png|300]]` or `![alt](diagram.png)`), copies it from your vault
+   and rewrites the link as a normal markdown image. The script looks where
+   Obsidian does: the attachment folder set in your vault settings
+   (`.obsidian/app.json`, yours is `Images`), the note's own folder, then
+   anywhere in the vault by file name. File names get the same URL-friendly
+   rename (`Pasted image 20261208063102.png` becomes
+   `pasted-image-20261208063102.png`). Your vault isn't changed.
+
+   A page with images is saved as a folder (a Hugo "page bundle") with its
+   images inside:
+
+   ```
+   content/config-verify/network-virtualization/gre-tunnels/
+       index.md
+       pasted-image-20261207051539.png
+       pasted-image-20261208055635.png
+   ```
+
+   The URL is the same as for `gre-tunnels.md`. If the page was a single file
+   before, the script moves it into the folder and deletes the old file.
+   `|300` size hints are dropped (the image shows at full width, up to the page
+   width); any other text after `|` becomes the image's alt text.
+5. **Warnings**: lists any `[[wikilinks]]` and note embeds like
+   `![[GRE Tunnels - Theory#High-Level Breakdown]]` left over, and any image it
+   couldn't find. Hugo can't render these, so fix them by hand (see below).
 
 A note that already has front matter is only renamed, never shifted again,
 so running the script twice on the same file is safe.
@@ -125,9 +149,15 @@ python3 scripts/obsidian-import.py --dry-run "Basic Device Setup"
 
 - **Wikilinks**: change `[[Basic Device Security]]` to a normal link using the
   page's new slug: `[Basic Device Security](/config-verify/basic-device-security/)`.
-- **Images**: put the note in its own folder with the image next to it
-  (`content/labs/ospf-lab/index.md` + `topology.png`) and change
-  `![[topology.png]]` to `![Topology](topology.png)`.
+- **Note embeds**: `![[Other Note#Heading]]` pulls part of another note in
+  Obsidian, which Hugo can't do. Replace it with a link to that page, e.g.
+  `See [GRE Tunnels Theory](/theory/network-virtualization/gre-tunnels/#high-level-breakdown)`,
+  or paste in the text you want on this page.
+- **Images**: handled by the script. When you re-import with `--update`, images
+  are copied again; one you removed from the note is listed as "no longer used",
+  so delete that file from the page folder if you don't need it.
+- **Commit the images too**: `git add` the whole page folder so the `.png` files
+  go up with `index.md`, or the live site shows broken images.
 - **Description (optional)**: the script asks for a one-line description when
   it imports a new note (press Enter to skip). It shows under the page's title
   in the home page's recent and pinned lists, and in search results and link
