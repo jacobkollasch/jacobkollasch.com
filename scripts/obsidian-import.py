@@ -18,7 +18,10 @@ For each note it:
   5. fills in note embeds: ![[GRE Tunnels - Theory#High-Level Breakdown]] is
      replaced with that section of the other note (![[Note]] with the whole note),
      the way Obsidian shows it. Re-import to pick up later edits to that section
-  6. warns about the Obsidian-only syntax left ([[wikilinks]], ![[note embeds]])
+  6. leaves out your private sections: a heading named in PRIVATE_SECTIONS
+     ("How to improve") and everything under it, up to the next heading of the
+     same or a higher level, stays in Obsidian only
+  7. warns about the Obsidian-only syntax left ([[wikilinks]], ![[note embeds]])
      that Hugo won't render
 
 Notes that already have front matter are only renamed, so running the
@@ -344,6 +347,29 @@ class ImageFinder:
         return None
 
 
+# Sections that stay in Obsidian and never go on the site (heading text, any
+# level, case doesn't matter). Add more names here to keep other notes-to-self private.
+PRIVATE_SECTIONS = ["How to improve"]
+
+
+def drop_private_sections(text: str) -> tuple[str, list[str]]:
+    """Remove PRIVATE_SECTIONS headings and their content. Returns (text, headings removed)."""
+    private = {h.strip().lower() for h in PRIVATE_SECTIONS}
+    out, removed, in_code, skip_level = [], [], False, 0
+    for line in text.splitlines(keepends=True):
+        if FENCE.match(line):
+            in_code = not in_code
+        m = None if in_code else re.match(r"^(#{1,6})\s+(.*?)\s*#*\s*$", line)
+        if m and skip_level and len(m.group(1)) <= skip_level:
+            skip_level = 0
+        if m and not skip_level and m.group(2).strip().lower() in private:
+            skip_level = len(m.group(1))
+            removed.append(m.group(2).strip())
+        if not skip_level:
+            out.append(line)
+    return "".join(out), removed
+
+
 NOTE_EMBED = re.compile(r"!\[\[([^\]|#]+)(#[^\]|]*)?(?:\|[^\]]*)?\]\]")
 
 
@@ -459,6 +485,7 @@ def process(src: Path, dest_dir: Path, copy: bool, dry: bool, update: bool = Fal
     text = src.read_text(encoding="utf-8")
     finder = ImageFinder(src)
     text, unfilled = expand_note_embeds(text, finder)
+    text, private = drop_private_sections(text)
     text, images, missing = convert_images(text, finder)
     # Pages with images (or already a folder) become a page bundle: slug/index.md
     is_bundle = bool(images) or bundle.exists() or src.resolve() == bundle.resolve()
@@ -504,6 +531,8 @@ def process(src: Path, dest_dir: Path, copy: bool, dry: bool, update: bool = Fal
         print(f"      fix by hand: {kind} [[{target}]]")
     for link in missing:
         print(f"      image not found in your vault: {link}")
+    for h in private:
+        print(f"      left out: {h} (private section)")
     for e in unfilled:
         print(f"      couldn't fill in {e} (note or heading not found)")
     if is_bundle and dest != bundle:
