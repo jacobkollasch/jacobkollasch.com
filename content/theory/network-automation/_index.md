@@ -1,6 +1,6 @@
 ---
-title: "Services"
-weight: 4
+title: "Network Automation"
+weight: 7
 breadcrumbs: false
 sidebar:
   hide: true

@@ -1,6 +1,6 @@
 ---
-title: "Architecture & Design"
-weight: 6
+title: "Network Services"
+weight: 4
 breadcrumbs: false
 sidebar:
   hide: true
