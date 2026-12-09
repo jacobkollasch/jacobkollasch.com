@@ -43,6 +43,11 @@ The section comes from the vault folder the note is in (Config & Verify, Theory 
   every run, so new notes are found automatically. Only run `--rescan` if you
   move the vault or rename the Config & Verify, Theory or Labs folders.
 - Fix any `[[wikilinks]]` or image embeds the script lists (see `scripts/README.md`).
+- Page names: the script gives each page a full `title` with its type
+  (`OSPF Theory`, `OSPF Config & Verify`, `OSPF Lab`) for the page heading and
+  browser tab, and a short `linkTitle` (`OSPF`) for cards, lists and the sidebar.
+  It takes the topic from the note name and drops a type word like `Theory - `,
+  so name notes however helps you in Obsidian. The file and URL use the topic (`ospf`).
 - The script asks for a one-line description (Enter to skip). It shows under the title in the home page's recent and pinned lists, and in search results and link previews.
 
 #### Adding a photo or screenshot

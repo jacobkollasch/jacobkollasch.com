@@ -1,5 +1,6 @@
 ---
-title: "Theory - OSPF"
+title: "OSPF Theory"
+linkTitle: "OSPF"
 date: 2026-12-06
 description: "Theory deep dive for the OSPF routing protocol."
 ---
