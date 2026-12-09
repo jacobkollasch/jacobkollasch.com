@@ -83,3 +83,105 @@
     </div>
   {{- end -}}
 {{- end -}}
+{{- /* Collapsible sections on doc pages, like folding headings in Obsidian.
+       Every h2/h3/h4 in the page body gets a chevron; click the chevron or
+       the heading text to fold everything under it (down to the next heading
+       of the same or higher level). Sections start expanded. Following a
+       link to a heading (table of contents, search, #anchor in the URL)
+       unfolds whatever hides it. Nothing to add in the Markdown. */ -}}
+{{- if .IsPage -}}
+<script>
+  (function () {
+    var content = document.currentScript.closest(".content");
+    if (!content) return;
+    var LEVELS = { H2: 2, H3: 3, H4: 4 };
+    var chevron = '<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>';
+
+    function level(el) { return (el.nodeType === 1 && LEVELS[el.tagName]) || 0; }
+
+    function setOpen(h, open) {
+      h.classList.toggle("hx-sec-collapsed", !open);
+      h.nextElementSibling.hidden = !open;
+      h.querySelector(".hx-sec-toggle").setAttribute("aria-expanded", String(open));
+    }
+
+    // Move everything after each heading of level `lvl` (up to the next
+    // heading of the same or higher level) into a body div, then repeat one
+    // level down inside each body and for any lower headings left over.
+    function wrap(container, lvl) {
+      if (lvl > 4) return;
+      var bodies = [];
+      Array.prototype.slice.call(container.children).forEach(function (h) {
+        if (level(h) !== lvl || h.parentNode !== container) return;
+        var body = document.createElement("div");
+        body.className = "hx-sec-body";
+        var next = h.nextSibling;
+        while (next && !(level(next) && level(next) <= lvl) && !(next.nodeType === 1 && next.tagName === "SCRIPT")) {
+          var n = next.nextSibling;
+          body.appendChild(next);
+          next = n;
+        }
+        h.parentNode.insertBefore(body, h.nextSibling);
+        h.classList.add("hx-sec-heading");
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "hx-sec-toggle";
+        btn.innerHTML = chevron;
+        btn.setAttribute("aria-label", "Fold or unfold this section");
+        btn.setAttribute("aria-expanded", "true");
+        h.insertBefore(btn, h.firstChild);
+        bodies.push(body);
+      });
+      bodies.forEach(function (b) { wrap(b, lvl + 1); });
+      wrap(container, lvl + 1);
+    }
+    wrap(content, 2);
+
+    content.addEventListener("click", function (e) {
+      var h = e.target.closest(".hx-sec-heading");
+      if (!h || !content.contains(h)) return;
+      if (e.target.closest("a")) return; // keep the # permalink and links working
+      if (!e.target.closest(".hx-sec-toggle") && String(window.getSelection()).length) return; // selecting text
+      setOpen(h, h.classList.contains("hx-sec-collapsed"));
+    });
+
+    // Unfold every section that hides the element with this id.
+    function reveal(id) {
+      var el = id && document.getElementById(id);
+      if (!el || !content.contains(el)) return;
+      for (var p = el.parentElement; p && p !== content; p = p.parentElement) {
+        if (p.classList.contains("hx-sec-body") && p.hidden) setOpen(p.previousElementSibling, true);
+      }
+    }
+    function hashId() { try { return decodeURIComponent(location.hash.slice(1)); } catch (e) { return location.hash.slice(1); } }
+    document.addEventListener("click", function (e) {
+      var a = e.target.closest('a[href^="#"]');
+      if (a) { try { reveal(decodeURIComponent(a.getAttribute("href").slice(1))); } catch (err) {} }
+    }, true);
+    window.addEventListener("hashchange", function () { reveal(hashId()); });
+    if (location.hash) {
+      reveal(hashId());
+      var t = document.getElementById(hashId());
+      if (t) t.scrollIntoView();
+    }
+  })();
+</script>
+<style>
+  .content .hx-sec-heading { position: relative; cursor: pointer; }
+  .hx-sec-toggle {
+    position: absolute; left: -1.5rem; top: 50%; transform: translateY(-50%);
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 1.25rem; height: 1.25rem; padding: 0; border: 0; border-radius: .25rem;
+    background: transparent; color: rgb(107 114 128); cursor: pointer;
+    opacity: .6; transition: opacity .15s, background .15s;
+  }
+  .hx-sec-toggle svg { width: 1rem; height: 1rem; transform: rotate(90deg); transition: transform .15s; }
+  .hx-sec-heading:hover .hx-sec-toggle, .hx-sec-toggle:focus-visible, .hx-sec-collapsed .hx-sec-toggle { opacity: 1; }
+  .hx-sec-toggle:hover { background: rgb(0 0 0 / .05); color: rgb(75 85 99); }
+  .dark .hx-sec-toggle:hover { background: rgb(255 255 255 / .08); color: rgb(212 212 212); }
+  .hx-sec-collapsed .hx-sec-toggle svg { transform: rotate(0deg); }
+  /* Folded heading: show a faint "…" so it's clear there's hidden content. */
+  .hx-sec-collapsed::after { content: " …"; color: rgb(156 163 175); font-weight: 400; }
+  @media print { .hx-sec-body[hidden] { display: block !important; } .hx-sec-toggle { display: none; } }
+</style>
+{{- end -}}
