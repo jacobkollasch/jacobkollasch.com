@@ -1,5 +1,5 @@
 ---
-title: "Security"
+title: "Network Security"
 weight: 5
 breadcrumbs: false
 sidebar:

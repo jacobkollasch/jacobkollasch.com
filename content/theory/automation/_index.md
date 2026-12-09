@@ -1,5 +1,5 @@
 ---
-title: "Automation"
+title: "Network Automation"
 weight: 7
 breadcrumbs: false
 sidebar:
