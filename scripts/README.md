@@ -54,9 +54,15 @@ Running it with no arguments shows the same help.
    before, the script moves it into the folder and deletes the old file.
    `|300` size hints are dropped (the image shows at full width, up to the page
    width); any other text after `|` becomes the image's alt text.
-5. **Warnings**: lists any `[[wikilinks]]` and note embeds like
-   `![[GRE Tunnels - Theory#High-Level Breakdown]]` left over, and any image it
-   couldn't find. Hugo can't render these, so fix them by hand (see below).
+5. **Note embeds**: `![[GRE Tunnels - Theory#High-Level Breakdown]]` is
+   replaced with that section of the other note: the heading and everything
+   under it, up to the next heading of the same level, the same part Obsidian
+   shows. `![[Some Note]]` pulls in the whole note. Images inside the section
+   come along too. The site page gets a copy, so after you edit the section in
+   the theory note, re-import the config page with `--update` to refresh it.
+6. **Warnings**: lists any `[[wikilinks]]`, any embed it couldn't fill in
+   (note or heading not found) and any image it couldn't find. Hugo can't
+   render these, so fix them by hand (see below).
 
 A note that already has front matter is only renamed, never shifted again,
 so running the script twice on the same file is safe.
@@ -149,10 +155,9 @@ python3 scripts/obsidian-import.py --dry-run "Basic Device Setup"
 
 - **Wikilinks**: change `[[Basic Device Security]]` to a normal link using the
   page's new slug: `[Basic Device Security](/config-verify/basic-device-security/)`.
-- **Note embeds**: `![[Other Note#Heading]]` pulls part of another note in
-  Obsidian, which Hugo can't do. Replace it with a link to that page, e.g.
-  `See [GRE Tunnels Theory](/theory/network-virtualization/gre-tunnels/#high-level-breakdown)`,
-  or paste in the text you want on this page.
+- **Note embeds it couldn't fill in**: check the note name and heading match
+  exactly in Obsidian (`![[Note#Heading]]`). Block embeds (`![[Note#^abc123]]`)
+  aren't supported; embed the heading instead.
 - **Images**: handled by the script. When you re-import with `--update`, images
   are copied again; one you removed from the note is listed as "no longer used",
   so delete that file from the page folder if you don't need it.
