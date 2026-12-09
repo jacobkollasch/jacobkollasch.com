@@ -11,7 +11,12 @@ For each note it:
      ("Theory - OSPF.md" -> "ospf.md", "Basic Device Setup.md" -> "basic-device-setup.md")
   3. shifts every heading down one level (# -> ##, ## -> ###, ...) so the
      page title stays the only H1; code blocks are left alone
-  4. warns about Obsidian-only syntax ([[wikilinks]], ![[embeds]]) that Hugo won't render
+  4. copies the images the note shows (![[Pasted image ....png]] or ![alt](image.png))
+     from your vault next to the page and rewrites them as normal markdown images.
+     A page with images becomes a folder ("page bundle"):
+     gre-tunnels/index.md + gre-tunnels/pasted-image-....png. The URL stays the same
+  5. warns about the Obsidian-only syntax left ([[wikilinks]], ![[note embeds]])
+     that Hugo won't render
 
 Notes that already have front matter are only renamed, so running the
 script twice never shifts headings twice.
@@ -37,18 +42,25 @@ Usage (from the repo root):
 Add --dry-run to see what would happen without changing anything.
 """
 import argparse
+import json
 import os
 import re
 import shutil
 import sys
 from datetime import date
 from pathlib import Path
+from urllib.parse import unquote
 
 REPO = Path(__file__).resolve().parent.parent
 CONTENT = REPO / "content"
 FENCE = re.compile(r"^\s*(```|~~~)")
 HEADING = re.compile(r"^(#{1,5})(\s)")
 WIKILINK = re.compile(r"(!?)\[\[([^\]]+)\]\]")
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".avif"}
+# ![[Pasted image 1.png]] or ![[Images/x.png|alt or width]]
+EMBED = re.compile(r"!\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]")
+# ![alt](path.png), ![alt](<path with spaces.png>) or ![alt](path.png "title")
+MD_IMAGE = re.compile(r'!\[([^\]]*)\]\((?:<([^>]+)>|([^)\s]+))(\s+"[^"]*")?\)')
 
 # Page type added to the full title, by site section ("OSPF" -> "OSPF Theory").
 TYPE_LABEL = {
@@ -149,7 +161,8 @@ def vault_section(note: Path, folders: list[Path]) -> str | None:
 def find_page(section: str, slug: str) -> Path | None | bool:
     """The existing page with this slug anywhere in the section.
     None if there is none; False (after printing them) if there are several."""
-    hits = sorted((CONTENT / section).rglob(slug + ".md"))
+    root = CONTENT / section
+    hits = sorted([*root.rglob(slug + ".md"), *root.rglob(slug + "/index.md")])
     if len(hits) > 1:
         print(f"SKIP  more than one {slug}.md in content/{section}; delete the extra one"
               " or give the folder, e.g. "
@@ -159,6 +172,11 @@ def find_page(section: str, slug: str) -> Path | None | bool:
             print(f"        {h.relative_to(REPO)}", file=sys.stderr)
         return False
     return hits[0] if hits else None
+
+
+def topic_dir(page: Path) -> Path:
+    """Folder a page sits in: gre-tunnels.md and gre-tunnels/index.md both give its topic folder."""
+    return page.parent.parent if page.name == "index.md" else page.parent
 
 
 def pick_topic(section: str, title: str) -> Path | None:
@@ -266,13 +284,127 @@ def split_front_matter(text: str) -> tuple[str, str]:
     return text[:end].rstrip("\n") + "\n\n", text[end:].lstrip("\n")
 
 
+def vault_root(note: Path) -> Path | None:
+    """The vault a note is in: the nearest folder above it with a .obsidian folder.
+    For pages already in content/ (--fix), the vault the script found before."""
+    for d in note.resolve().parents:
+        if (d / ".obsidian").is_dir():
+            return d
+    if CACHE.exists():
+        for line in CACHE.read_text().splitlines():
+            for d in Path(line).parents:
+                if (d / ".obsidian").is_dir():
+                    return d
+    return None
+
+
+class ImageFinder:
+    """Finds image files the way Obsidian does: the attachment folder from the
+    vault settings, the note's own folder, then anywhere in the vault by name."""
+
+    def __init__(self, note: Path):
+        self.note = note
+        self.vault = vault_root(note)
+        self.attach = None
+        self._by_name = None
+        if self.vault:
+            try:
+                cfg = json.loads((self.vault / ".obsidian" / "app.json").read_text(encoding="utf-8"))
+                folder = cfg.get("attachmentFolderPath", "") or ""
+            except (OSError, ValueError):
+                folder = ""
+            if folder.startswith("./"):
+                self.attach = note.parent / folder[2:]
+            elif folder not in ("", "/"):
+                self.attach = self.vault / folder
+
+    def find(self, link: str) -> Path | None:
+        link = link.strip()
+        name = Path(link).name
+        tries = [self.note.parent / link]
+        if self.vault:
+            tries.append(self.vault / link)
+        if self.attach:
+            tries.append(self.attach / name)
+        tries.append(self.note.parent / name)
+        for t in tries:
+            if t.is_file():
+                return t
+        if self.vault:
+            if self._by_name is None:
+                self._by_name = {}
+                for dirpath, dirnames, files in os.walk(self.vault):
+                    dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+                    for f in files:
+                        self._by_name.setdefault(f.lower(), Path(dirpath) / f)
+            return self._by_name.get(name.lower())
+        return None
+
+
+def image_name(path: Path) -> str:
+    """URL-friendly file name: "Pasted image 2026.png" -> "pasted-image-2026.png"."""
+    return slugify(path.stem) + path.suffix.lower()
+
+
+def convert_images(text: str, finder: "ImageFinder") -> tuple[str, dict[str, Path], list[str]]:
+    """Rewrite image embeds outside code blocks as ![alt](file.png).
+    Returns (new text, {file name in bundle: vault file}, images not found)."""
+    images: dict[str, Path] = {}
+    missing: list[str] = []
+
+    def use(link: str) -> str | None:
+        found = finder.find(link)
+        if not found:
+            missing.append(link)
+            return None
+        name = image_name(found)
+        images[name] = found
+        return name
+
+    def embed(m: re.Match) -> str:
+        link, extra = m.group(1), (m.group(2) or "").strip()
+        if Path(link.strip()).suffix.lower() not in IMAGE_EXT:
+            return m.group(0)  # a note embed, not an image
+        name = use(link)
+        if not name:
+            return m.group(0)
+        # "|300" or "|300x200" is a display size in Obsidian, not alt text
+        alt = "" if re.fullmatch(r"\d+(x\d+)?", extra) else extra
+        return f"![{alt}]({name})"
+
+    def md_image(m: re.Match) -> str:
+        alt, link, title = m.group(1), m.group(2) or m.group(3), m.group(4) or ""
+        if re.match(r"^[a-z]+:", link, re.I) or link.startswith("/"):
+            return m.group(0)  # web image or site path: leave it
+        name = use(unquote(link))
+        return f"![{alt}]({name}{title})" if name else m.group(0)
+
+    out, in_code = [], False
+    for line in text.splitlines(keepends=True):
+        if FENCE.match(line):
+            in_code = not in_code
+        elif not in_code:
+            line = EMBED.sub(embed, MD_IMAGE.sub(md_image, line))
+        out.append(line)
+    return "".join(out), images, missing
+
+
 def process(src: Path, dest_dir: Path, copy: bool, dry: bool, update: bool = False) -> None:
     if src.name == "_index.md":
         return
     topic = topic_of(src.stem)
     title = full_title(topic, section_of(dest_dir))
-    dest = dest_dir / (slugify(topic) + ".md")
+    slug = slugify(topic)
+    flat, bundle = dest_dir / (slug + ".md"), dest_dir / slug / "index.md"
     text = src.read_text(encoding="utf-8")
+    finder = ImageFinder(src)
+    text, images, missing = convert_images(text, finder)
+    # Pages with images (or already a folder) become a page bundle: slug/index.md
+    is_bundle = bool(images) or bundle.exists() or src.resolve() == bundle.resolve()
+    dest = bundle if is_bundle else flat
+    old = flat if (is_bundle and flat.exists() and flat.resolve() != src.resolve()) else None
+    if old and not dest.exists():
+        dest = old  # treat the flat page as the existing copy; it moves into the folder
 
     if has_front_matter(text):
         new = text
@@ -301,16 +433,38 @@ def process(src: Path, dest_dir: Path, copy: bool, dry: bool, update: bool = Fal
             new = old_fm + new_body
         action = "update: body from vault, front matter kept"
 
-    print(f"{'DRY ' if dry else ''}{src.name} -> {dest.relative_to(REPO)}  [{action}]")
-    for bang, target in WIKILINK.findall(new):
+    shown = bundle if is_bundle else dest
+    print(f"{'DRY ' if dry else ''}{src.name} -> {shown.relative_to(REPO)}  [{action}]")
+    prose = re.sub(r"^\s*(```|~~~).*?^\s*\1", "", new, flags=re.M | re.S)  # skip code blocks
+    for bang, target in WIKILINK.findall(prose):
+        if bang and target.split("|")[0] in missing:
+            continue  # reported below as a missing image
         kind = "embed" if bang else "wikilink"
         print(f"      fix by hand: {kind} [[{target}]]")
+    for link in missing:
+        print(f"      image not found in your vault: {link}")
+    if is_bundle and dest != bundle:
+        print(f"      moves into a folder for its images: {bundle.relative_to(REPO)}")
+    for name in sorted(images):
+        print(f"      image: {images[name].name} -> {name}")
 
     if dry:
         return
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    dest.write_text(new, encoding="utf-8")
-    if not copy and src.resolve() != dest.resolve():
+    target = bundle if is_bundle else dest
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(new, encoding="utf-8")
+    for name, img in images.items():
+        if img.resolve() != (target.parent / name).resolve():
+            shutil.copy2(img, target.parent / name)
+    if is_bundle:
+        unused = [f.name for f in target.parent.iterdir()
+                  if f.suffix.lower() in IMAGE_EXT and f.name not in images
+                  and f"({f.name}" not in new]
+        for name in sorted(unused):
+            print(f"      no longer used on the page: {name} (delete it if you don't need it)")
+    if dest != target and dest.exists() and dest.resolve() != src.resolve():
+        dest.unlink()  # old flat page, now moved into the folder
+    if not copy and src.resolve() != target.resolve():
         src.unlink()
 
 
@@ -394,7 +548,7 @@ def main() -> None:
                 if existing is False:
                     continue
                 if existing:
-                    dest_dir = existing.parent
+                    dest_dir = topic_dir(existing)
                 elif not a.dry_run:
                     dest_dir = pick_topic(top, path.stem)
                     if dest_dir is None:
@@ -409,7 +563,7 @@ def main() -> None:
             if existing is False:
                 continue
             if existing:
-                dest_dir = existing.parent
+                dest_dir = topic_dir(existing)
             elif a.dry_run:
                 dest_dir = CONTENT / vsec
             else:
