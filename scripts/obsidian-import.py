@@ -15,7 +15,13 @@ For each note it:
      from your vault next to the page and rewrites them as normal markdown images.
      A page with images becomes a folder ("page bundle"):
      gre-tunnels/index.md + gre-tunnels/pasted-image-....png. The URL stays the same
-  5. warns about the Obsidian-only syntax left ([[wikilinks]], ![[note embeds]])
+  5. fills in note embeds: ![[GRE Tunnels - Theory#High-Level Breakdown]] is
+     replaced with that section of the other note (![[Note]] with the whole note),
+     the way Obsidian shows it. Re-import to pick up later edits to that section
+  6. leaves out your private sections: a heading named in PRIVATE_SECTIONS
+     ("How to improve") and everything under it, up to the next heading of the
+     same or a higher level, stays in Obsidian only
+  7. warns about the Obsidian-only syntax left ([[wikilinks]], ![[note embeds]])
      that Hugo won't render
 
 Notes that already have front matter are only renamed, so running the
@@ -341,6 +347,86 @@ class ImageFinder:
         return None
 
 
+# Sections that stay in Obsidian and never go on the site (heading text, any
+# level, case doesn't matter). Add more names here to keep other notes-to-self private.
+PRIVATE_SECTIONS = ["How to improve"]
+
+
+def drop_private_sections(text: str) -> tuple[str, list[str]]:
+    """Remove PRIVATE_SECTIONS headings and their content. Returns (text, headings removed)."""
+    private = {h.strip().lower() for h in PRIVATE_SECTIONS}
+    out, removed, in_code, skip_level = [], [], False, 0
+    for line in text.splitlines(keepends=True):
+        if FENCE.match(line):
+            in_code = not in_code
+        m = None if in_code else re.match(r"^(#{1,6})\s+(.*?)\s*#*\s*$", line)
+        if m and skip_level and len(m.group(1)) <= skip_level:
+            skip_level = 0
+        if m and not skip_level and m.group(2).strip().lower() in private:
+            skip_level = len(m.group(1))
+            removed.append(m.group(2).strip())
+        if not skip_level:
+            out.append(line)
+    return "".join(out), removed
+
+
+NOTE_EMBED = re.compile(r"!\[\[([^\]|#]+)(#[^\]|]*)?(?:\|[^\]]*)?\]\]")
+
+
+def note_section(text: str, heading: str) -> str | None:
+    """The part of a note under HEADING (heading line included), up to the next
+    heading of the same or a higher level, like Obsidian's ![[Note#Heading]]."""
+    want = heading.strip().lower()
+    lines, in_code, start, level = text.splitlines(keepends=True), False, None, 0
+    for i, line in enumerate(lines):
+        if FENCE.match(line):
+            in_code = not in_code
+            continue
+        m = None if in_code else re.match(r"^(#{1,6})\s+(.*?)\s*#*\s*$", line)
+        if not m:
+            continue
+        if start is None:
+            if m.group(2).strip().lower() == want:
+                start, level = i, len(m.group(1))
+        elif len(m.group(1)) <= level:
+            return "".join(lines[start:i])
+    return "".join(lines[start:]) if start is not None else None
+
+
+def expand_note_embeds(text: str, finder: "ImageFinder", depth: int = 0) -> tuple[str, list[str]]:
+    """Replace ![[Note#Heading]] / ![[Note]] (not images) outside code blocks with
+    that note's text. Returns (new text, embeds that couldn't be filled in)."""
+    missing: list[str] = []
+    if depth > 3:
+        return text, missing
+
+    def embed(m: re.Match) -> str:
+        name, anchor = m.group(1).strip(), (m.group(2) or "")[1:]
+        if Path(name).suffix.lower() in IMAGE_EXT or anchor.startswith("^"):
+            return m.group(0)  # image, or a ^block reference: not handled here
+        found = finder.find(name if name.lower().endswith(".md") else name + ".md")
+        if not found:
+            missing.append(m.group(0))
+            return m.group(0)
+        _, body = split_front_matter(found.read_text(encoding="utf-8"))
+        part = note_section(body, anchor) if anchor else body
+        if part is None:
+            missing.append(m.group(0))
+            return m.group(0)
+        part, more = expand_note_embeds(part, finder, depth + 1)
+        missing.extend(more)
+        return "\n" + part.strip("\n") + "\n"
+
+    out, in_code = [], False
+    for line in text.splitlines(keepends=True):
+        if FENCE.match(line):
+            in_code = not in_code
+        elif not in_code:
+            line = NOTE_EMBED.sub(embed, line)
+        out.append(line)
+    return "".join(out), missing
+
+
 def image_name(path: Path) -> str:
     """URL-friendly file name: "Pasted image 2026.png" -> "pasted-image-2026.png"."""
     return slugify(path.stem) + path.suffix.lower()
@@ -398,6 +484,8 @@ def process(src: Path, dest_dir: Path, copy: bool, dry: bool, update: bool = Fal
     flat, bundle = dest_dir / (slug + ".md"), dest_dir / slug / "index.md"
     text = src.read_text(encoding="utf-8")
     finder = ImageFinder(src)
+    text, unfilled = expand_note_embeds(text, finder)
+    text, private = drop_private_sections(text)
     text, images, missing = convert_images(text, finder)
     # Pages with images (or already a folder) become a page bundle: slug/index.md
     is_bundle = bool(images) or bundle.exists() or src.resolve() == bundle.resolve()
@@ -437,12 +525,16 @@ def process(src: Path, dest_dir: Path, copy: bool, dry: bool, update: bool = Fal
     print(f"{'DRY ' if dry else ''}{src.name} -> {shown.relative_to(REPO)}  [{action}]")
     prose = re.sub(r"^\s*(```|~~~).*?^\s*\1", "", new, flags=re.M | re.S)  # skip code blocks
     for bang, target in WIKILINK.findall(prose):
-        if bang and target.split("|")[0] in missing:
-            continue  # reported below as a missing image
+        if bang and (target.split("|")[0] in missing or f"![[{target}]]" in unfilled):
+            continue  # reported below
         kind = "embed" if bang else "wikilink"
         print(f"      fix by hand: {kind} [[{target}]]")
     for link in missing:
         print(f"      image not found in your vault: {link}")
+    for h in private:
+        print(f"      left out: {h} (private section)")
+    for e in unfilled:
+        print(f"      couldn't fill in {e} (note or heading not found)")
     if is_bundle and dest != bundle:
         print(f"      moves into a folder for its images: {bundle.relative_to(REPO)}")
     for name in sorted(images):
