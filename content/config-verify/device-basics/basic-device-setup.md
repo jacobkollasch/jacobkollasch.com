@@ -10,8 +10,6 @@ description: "List of configurtations helpful for intial device setup."
 - Some topics do have a separate more in-depth configuration pages, and some have in-depth theory pages as well. (linked if applicable)
 - This page is a good checklist for building out initial devices configurations before adding other protocols or more in depth config of things listed here as needed. Not every topic will or should always be configured depending on context.
 	- Use with `Basic Device Security` page
-## Improvments
-- Add VLANS and Trunking
 ### Hostnames
 #### Configuration
 ```
@@ -147,7 +145,7 @@ show ip int br
 show int {interface-name}
 ```
 
-### Domain Name (Turn into DNS section) 
+### Domain Name
 #### Configuration
 - needed before you can configure generate crypto key for ssh
 - this will be appended to domain lookups
@@ -161,7 +159,7 @@ show hosts
 ```
 sh run | i ip domain-name
 ```
-### DNS Server (Turn into DNS section) 
+### DNS Server
 - Tells router or switch the ip address of the dns server to use for dns lookups
 #### Configuration
 ```
@@ -174,7 +172,7 @@ show hosts
 ```
 sh run | i ip name-server
 ```
-### Prevent Unwanted DNS Queries (Turn into DNS section) 
+### Prevent Unwanted DNS Queries
 - If the device does not need to dns lookups, which might be common so things aren't failing if dns is down, then preventing lookups can prevent terminal from being locked up for 10s while lookup occurs
 #### Configuration
 ```
@@ -464,7 +462,7 @@ logging buffered {ram-to-be-dedicated}
 terminal monitor
 ```
 
-### Stacking Technologies (Needs work)
+### Stacking Technologies
 #### Stackwise
 - Common in access layer switches
 - Catalyst 3750, 3850, 9200, 9300
