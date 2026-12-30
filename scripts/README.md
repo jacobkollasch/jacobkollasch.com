@@ -15,19 +15,16 @@ Running it with no arguments shows the same help.
 
 ### What it does to each note
 
-1. **Front matter**: adds two names, plus today's `date`, if the note doesn't
-   already have front matter:
-   - `title`: topic + page type, e.g. `OSPF Theory`, `OSPF Config & Verify`,
-     `OSPF Lab`. Used for the page heading, the browser tab and search results.
-   - `linkTitle`: just the topic, e.g. `OSPF`. Used on cards, folder lists, the
-     sidebar and the home page stream (which shows the section next to it).
-
-   The topic is the file name minus any type word at the start or end, so
-   `Theory - OSPF`, `OSPF - Theory` and `OSPF` all give `OSPF`. The type comes
-   from the site section the page goes into.
-2. **File name**: renames to a URL-friendly slug from the topic.
-   `Basic Device Setup.md` becomes `basic-device-setup.md` and `Theory - OSPF.md`
-   becomes `ospf.md`, so the URL is `/theory/layer-3/ospf/`.
+1. **Front matter**: adds a `title` and today's `date` if the note doesn't
+   already have front matter. The title is the note's name exactly as you wrote
+   it: `OSPF - Theory` stays `OSPF - Theory`. It's used everywhere the page is
+   named (heading, browser tab, cards, sidebar). To show something else, edit
+   `title:` on the page; `--update` keeps your edit.
+2. **File name**: the note's full name and capitals, with hyphens in place of
+   spaces and symbols so it works in a URL (`&` becomes `and`).
+   `OSPF - Theory.md` becomes `OSPF-Theory.md`. Hugo lowercases URLs, so the
+   page is at `/theory/layer-3/ospf-theory/`. You can have as many OSPF notes
+   as you like, as long as their names differ.
 3. **Headings**: moves every heading down one level (`#` to `##`, `##` to `###`, ...)
    so the page title is the only top-level heading. Lines inside code blocks
    are left alone, so `#` comments in configs are safe.
@@ -50,7 +47,9 @@ Running it with no arguments shows the same help.
        pasted-image-20261208055635.png
    ```
 
-   The URL is the same as for `gre-tunnels.md`. If the page was a single file
+   Hugo requires the page file in such a folder to be called `index.md`, so the
+   folder carries the note's name instead (`OSPF-Theory/index.md`). The URL is
+   the same as for a single `OSPF-Theory.md` file. If the page was a single file
    before, the script moves it into the folder and deletes the old file.
    `|300` size hints are dropped (the image shows at full width, up to the page
    width); any other text after `|` becomes the image's alt text.
@@ -140,6 +139,11 @@ kept (if it has no description yet, the script offers to add one); only the body
 as usual. Anything you edited by hand in the site copy's body, such as fixed
 wikilinks, is replaced, so fix those in the vault note instead if you can.
 Use `--dry-run` with it to check first.
+
+Pages imported before the script kept full note names have shorter ones
+(`ospf`, `gre-tunnels`). `--update` still finds those and updates them where
+they are, without renaming. If you rename a page yourself, use the note's name
+(`OSPF-Theory`), or `--update` won't find it.
 
 ### Fix notes already copied into `content/` (in place)
 
