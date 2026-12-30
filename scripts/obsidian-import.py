@@ -17,7 +17,7 @@ For each note it:
      replaced with that section of the other note (![[Note]] with the whole note),
      the way Obsidian shows it. Re-import to pick up later edits to that section
   6. leaves out your private sections: a heading named in PRIVATE_SECTIONS
-     ("How to improve") and everything under it, up to the next heading of the
+     ("Improvements", "How to improve") and everything under it, up to the next heading of the
      same or a higher level, stays in Obsidian only
   7. warns about the Obsidian-only syntax left ([[wikilinks]], ![[note embeds]])
      that Hugo won't render
@@ -355,13 +355,19 @@ class ImageFinder:
 
 
 # Sections that stay in Obsidian and never go on the site (heading text, any
-# level, case doesn't matter). Add more names here to keep other notes-to-self private.
-PRIVATE_SECTIONS = ["How to improve"]
+# level; case, bold and punctuation around it don't matter, so "**Improvements:**"
+# counts too). Add more names here to keep other notes-to-self private.
+PRIVATE_SECTIONS = ["Improvements", "Improvement", "How to improve"]
+
+
+def heading_key(heading: str) -> str:
+    """Heading text for comparing: lowercase, without symbols around it."""
+    return re.sub(r"^[\W_]+|[\W_]+$", "", heading).lower()
 
 
 def drop_private_sections(text: str) -> tuple[str, list[str]]:
     """Remove PRIVATE_SECTIONS headings and their content. Returns (text, headings removed)."""
-    private = {h.strip().lower() for h in PRIVATE_SECTIONS}
+    private = {heading_key(h) for h in PRIVATE_SECTIONS}
     out, removed, in_code, skip_level = [], [], False, 0
     for line in text.splitlines(keepends=True):
         if FENCE.match(line):
@@ -369,7 +375,7 @@ def drop_private_sections(text: str) -> tuple[str, list[str]]:
         m = None if in_code else re.match(r"^(#{1,6})\s+(.*?)\s*#*\s*$", line)
         if m and skip_level and len(m.group(1)) <= skip_level:
             skip_level = 0
-        if m and not skip_level and m.group(2).strip().lower() in private:
+        if m and not skip_level and heading_key(m.group(2)) in private:
             skip_level = len(m.group(1))
             removed.append(m.group(2).strip())
         if not skip_level:
@@ -492,8 +498,12 @@ def process(src: Path, dest_dir: Path, copy: bool, dry: bool, update: bool = Fal
     flat, bundle = dest_dir / (slug + ".md"), dest_dir / slug / "index.md"
     text = src.read_text(encoding="utf-8")
     finder = ImageFinder(src)
-    text, unfilled = expand_note_embeds(text, finder)
+    # Before filling in embeds, so a heading inside an embed can't end a private
+    # section early; and again after, for private sections of the embedded notes
     text, private = drop_private_sections(text)
+    text, unfilled = expand_note_embeds(text, finder)
+    text, more_private = drop_private_sections(text)
+    private += more_private
     text, images, missing = convert_images(text, finder)
     # Pages with images (or already a folder) become a page bundle: slug/index.md
     is_bundle = bool(images) or bundle.exists() or src.resolve() == bundle.resolve()
