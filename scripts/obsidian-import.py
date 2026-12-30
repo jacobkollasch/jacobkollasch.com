@@ -2,19 +2,17 @@
 """Bring Obsidian notes into the Hugo site.
 
 For each note it:
-  1. adds Hugo front matter if the note has none: a full title with the page
-     type ("OSPF Theory", used for the page heading and browser tab) and a
-     short linkTitle ("OSPF", used on cards, lists and the sidebar). The topic
-     comes from the file name, minus any type prefix like "Theory - ".
+  1. adds Hugo front matter if the note has none. The title is the note's name,
+     exactly as you wrote it ("OSPF - Theory").
      It also asks for an optional one-line description (press Enter to skip)
-  2. renames the file to a URL-friendly slug from the topic
-     ("Theory - OSPF.md" -> "ospf.md", "Basic Device Setup.md" -> "basic-device-setup.md")
+  2. names the page after the note, with hyphens for spaces and symbols so it
+     works in a URL ("OSPF - Theory.md" -> "OSPF-Theory.md"). No words are dropped
   3. shifts every heading down one level (# -> ##, ## -> ###, ...) so the
      page title stays the only H1; code blocks are left alone
   4. copies the images the note shows (![[Pasted image ....png]] or ![alt](image.png))
      from your vault next to the page and rewrites them as normal markdown images.
      A page with images becomes a folder ("page bundle"):
-     gre-tunnels/index.md + gre-tunnels/pasted-image-....png. The URL stays the same
+     OSPF-Theory/index.md + OSPF-Theory/pasted-image-....png. The URL stays the same
   5. fills in note embeds: ![[GRE Tunnels - Theory#High-Level Breakdown]] is
      replaced with that section of the other note (![[Note]] with the whole note),
      the way Obsidian shows it. Re-import to pick up later edits to that section
@@ -68,35 +66,19 @@ EMBED = re.compile(r"!\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]")
 # ![alt](path.png), ![alt](<path with spaces.png>) or ![alt](path.png "title")
 MD_IMAGE = re.compile(r'!\[([^\]]*)\]\((?:<([^>]+)>|([^)\s]+))(\s+"[^"]*")?\)')
 
-# Page type added to the full title, by site section ("OSPF" -> "OSPF Theory").
-TYPE_LABEL = {
-    "config-verify": "Config & Verify",
-    "theory": "Theory",
-    "labs": "Lab",
-}
+# Earlier versions of this script dropped these words from page names, so
+# "OSPF - Theory" became ospf.md. Only used to find those older pages.
 # Type words a note name may start or end with ("Theory - OSPF", "OSPF - Lab").
 TYPE_WORDS = r"(?:config\s*(?:&|and)\s*verify|config|theory|labs?)"
 TYPE_PREFIX = re.compile(rf"^\s*{TYPE_WORDS}\s*[-–—:]\s*", re.I)
 TYPE_SUFFIX = re.compile(rf"\s*[-–—:]\s*{TYPE_WORDS}\s*$", re.I)
 
 
-def topic_of(name: str) -> str:
-    """Topic from a note name: "Theory - OSPF" -> "OSPF", "OSPF - Lab" -> "OSPF"."""
+def old_page_name(name: str) -> str:
+    """Page name earlier versions gave a note: "OSPF - Theory" -> "ospf"."""
     topic = TYPE_SUFFIX.sub("", TYPE_PREFIX.sub("", name)).strip()
-    return topic or name.strip()
+    return slugify(topic or name)
 
-
-def section_of(dest_dir: Path) -> str:
-    """Site section (config-verify, theory, labs) a content folder belongs to."""
-    try:
-        return dest_dir.resolve().relative_to(CONTENT.resolve()).parts[0]
-    except (ValueError, IndexError):
-        return ""
-
-
-def full_title(topic: str, section: str) -> str:
-    label = TYPE_LABEL.get(section)
-    return f"{topic} {label}" if label else topic
 
 # Vault folders the script searches for notes, found automatically under /mnt or $HOME.
 # Each maps to the site section its notes go to (None: section must be given).
@@ -164,20 +146,40 @@ def vault_section(note: Path, folders: list[Path]) -> str | None:
     return None
 
 
-def find_page(section: str, slug: str) -> Path | None | bool:
-    """The existing page with this slug anywhere in the section.
+def page_slug(page: Path) -> str:
+    """A page's own name: OSPF-Theory.md and OSPF-Theory/index.md both give OSPF-Theory."""
+    return page.parent.name if page.name == "index.md" else page.stem
+
+
+def find_page(root: Path, slug: str) -> Path | None | bool:
+    """The existing page with this name (any capitalization) anywhere under root.
     None if there is none; False (after printing them) if there are several."""
-    root = CONTENT / section
-    hits = sorted([*root.rglob(slug + ".md"), *root.rglob(slug + "/index.md")])
+    hits = sorted(p for p in root.rglob("*.md")
+                  if p.name != "_index.md" and page_slug(p).lower() == slug.lower())
     if len(hits) > 1:
-        print(f"SKIP  more than one {slug}.md in content/{section}; delete the extra one"
+        print(f"SKIP  more than one {slug} page in {root.relative_to(REPO)}; delete the extra one"
               " or give the folder, e.g. "
-              + str(max(hits, key=lambda h: len(h.parts)).parent.relative_to(CONTENT)) + ":",
+              + str(topic_dir(max(hits, key=lambda h: len(h.parts))).relative_to(CONTENT)) + ":",
               file=sys.stderr)
         for h in hits:
             print(f"        {h.relative_to(REPO)}", file=sys.stderr)
         return False
     return hits[0] if hits else None
+
+
+def existing_page(root: Path, note: str, update: bool) -> Path | None | bool:
+    """The page a note already has under root (see find_page for None / False).
+    With --update, falls back to the shorter name earlier versions gave it."""
+    page = find_page(root, page_name(note))
+    old = old_page_name(note)
+    if page is not None or old == slugify(note):
+        return page
+    page = find_page(root, old)
+    if page and not update:
+        print(f"      note: {page.relative_to(REPO)} may be an older import of this note."
+              " Importing as a new page; use --update to update the old one instead.")
+        return None
+    return page
 
 
 def topic_dir(page: Path) -> Path:
@@ -226,6 +228,13 @@ def slugify(name: str) -> str:
     return s.strip("-")
 
 
+def page_name(name: str) -> str:
+    """Page file name for a note: its full name and capitals, hyphens for the
+    rest: "OSPF - Theory" -> "OSPF-Theory"."""
+    s = re.sub(r"[&+]", " and ", name)
+    return re.sub(r"[^A-Za-z0-9]+", "-", s).strip("-")
+
+
 def has_front_matter(text: str) -> bool:
     return text.startswith("---\n") or text.startswith("+++\n")
 
@@ -245,10 +254,8 @@ def yaml_str(value: str) -> str:
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def front_matter(title: str, link_title: str, description: str = "") -> str:
+def front_matter(title: str, description: str = "") -> str:
     fm = f"---\ntitle: {yaml_str(title)}\n"
-    if link_title != title:
-        fm += f"linkTitle: {yaml_str(link_title)}\n"
     fm += f"date: {date.today().isoformat()}\n"
     if description:
         fm += f"description: {yaml_str(description)}\n"
@@ -475,12 +482,13 @@ def convert_images(text: str, finder: "ImageFinder") -> tuple[str, dict[str, Pat
     return "".join(out), images, missing
 
 
-def process(src: Path, dest_dir: Path, copy: bool, dry: bool, update: bool = False) -> None:
+def process(src: Path, dest_dir: Path, copy: bool, dry: bool, update: bool = False,
+            slug: str | None = None) -> None:
+    """Turn src into a page in dest_dir. slug: name of the page it already has, if any."""
     if src.name == "_index.md":
         return
-    topic = topic_of(src.stem)
-    title = full_title(topic, section_of(dest_dir))
-    slug = slugify(topic)
+    title = page_slug(src)
+    slug = slug or page_name(title)
     flat, bundle = dest_dir / (slug + ".md"), dest_dir / slug / "index.md"
     text = src.read_text(encoding="utf-8")
     finder = ImageFinder(src)
@@ -500,7 +508,7 @@ def process(src: Path, dest_dir: Path, copy: bool, dry: bool, update: bool = Fal
     else:
         updating = update and dest.exists() and dest.resolve() != src.resolve()
         desc = "" if (dry or updating) else ask_description(title)
-        new = front_matter(title, topic, desc) + shift_headings(text).lstrip("\n")
+        new = front_matter(title, desc) + shift_headings(text).lstrip("\n")
         action = "front matter + headings"
 
     if dest.exists() and dest.resolve() != src.resolve():
@@ -597,7 +605,7 @@ def main() -> None:
 
     if a.fix:
         for f in map(Path, a.args):
-            process(f, f.resolve().parent, copy=False, dry=a.dry_run)
+            process(f, topic_dir(f.resolve()), copy=False, dry=a.dry_run)
         return
 
     # First argument is a section if it names a folder under content/.
@@ -625,7 +633,6 @@ def main() -> None:
             path = matches[0]
         folders = folders or find_vault_folders(refresh=cache_outdated())
         vsec = vault_section(path, folders)
-        slug = slugify(topic_of(path.stem))
 
         if section:
             top = section.split("/")[0]
@@ -634,24 +641,22 @@ def main() -> None:
                       f" {section}. Leave the section out and the script picks it.", file=sys.stderr)
                 continue
             dest_dir = CONTENT / section
-            if section == top:
-                # Only the section given: use the page's current folder if it exists.
-                existing = find_page(top, slug)
-                if existing is False:
+            existing = existing_page(dest_dir, path.stem, a.update)
+            if existing is False:
+                continue
+            if existing:
+                dest_dir = topic_dir(existing)
+            elif section == top and not a.dry_run:
+                dest_dir = pick_topic(top, path.stem)
+                if dest_dir is None:
+                    print(f"SKIP  '{path.stem}': no folder picked.", file=sys.stderr)
                     continue
-                if existing:
-                    dest_dir = topic_dir(existing)
-                elif not a.dry_run:
-                    dest_dir = pick_topic(top, path.stem)
-                    if dest_dir is None:
-                        print(f"SKIP  '{path.stem}': no folder picked.", file=sys.stderr)
-                        continue
         else:
             if not vsec:
                 print(f"SKIP  can't tell the section for '{path.stem}' from its vault folder."
                       " Give one, e.g. theory/layer-3.", file=sys.stderr)
                 continue
-            existing = find_page(vsec, slug)
+            existing = existing_page(CONTENT / vsec, path.stem, a.update)
             if existing is False:
                 continue
             if existing:
@@ -664,7 +669,8 @@ def main() -> None:
                     print(f"SKIP  '{path.stem}': no folder picked. Give one, e.g. {vsec}/layer-3.",
                           file=sys.stderr)
                     continue
-        process(path, dest_dir, copy=True, dry=a.dry_run, update=a.update)
+        process(path, dest_dir, copy=True, dry=a.dry_run, update=a.update,
+                slug=page_slug(existing) if existing else None)
 
 
 if __name__ == "__main__":
