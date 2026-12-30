@@ -59,10 +59,11 @@ Running it with no arguments shows the same help.
    shows. `![[Some Note]]` pulls in the whole note. Images inside the section
    come along too. The site page gets a copy, so after you edit the section in
    the theory note, re-import the config page with `--update` to refresh it.
-6. **Private sections**: a `How to improve` heading (any level) and
-   everything under it, up to the next heading of the same or a higher level,
+6. **Private sections**: an `Improvements` (or `Improvement`, or
+   `How to improve`) heading at any level and everything nested under it, up to the next heading of the same or a higher level,
    is left off the site page. It stays in your Obsidian note. This also applies
-   to embedded notes. To keep other notes-to-self private, add their heading
+   to embedded notes. Capital letters, bold and a trailing colon don't matter, but
+   the spelling does. To keep other notes-to-self private, add their heading
    names to `PRIVATE_SECTIONS` near the top of the script.
 7. **Warnings**: lists any `[[wikilinks]]`, any embed it couldn't fill in
    (note or heading not found) and any image it couldn't find. Hugo can't
